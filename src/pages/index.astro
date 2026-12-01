@@ -1,0 +1,656 @@
+---
+import "../styles/global.css";
+import { inventree, sampleParts, type Part } from "../lib/inventree";
+import { analyzeInventory } from "../lib/inventory-analysis";
+
+let parts: Part[] = [];
+let isLiveApi = false;
+let apiError: string | null = null;
+
+try {
+  const response = await inventree.listParts({ limit: 1000 });
+  const results = Array.isArray(response) ? response : response.results;
+  if (results && results.length > 0) {
+    parts = results;
+    isLiveApi = true;
+  } else {
+    parts = sampleParts;
+  }
+} catch (err) {
+  parts = sampleParts;
+  apiError = err instanceof Error ? err.message : "Could not reach InvenTree API";
+}
+
+const categories = Array.from(
+  new Set(parts.map((p) => p.category_name || "Uncategorized"))
+).sort();
+
+const totalUnits = parts.reduce((sum, p) => sum + (p.in_stock ?? 0), 0);
+const analysis = analyzeInventory(parts);
+const lowStockCount = analysis.belowMinimum.length + analysis.outOfStock.length;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+    <title>Consola Inventario — InvenTree</title>
+  </head>
+  <body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30">
+    <!-- Top Navigation -->
+    <header class="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md">
+      <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 ring-1 ring-indigo-500/30">
+            <svg class="h-5 w-5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-white">Consola Inventario</h1>
+            <p class="text-xs text-slate-400">Powered by InvenTree REST API</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          {isLiveApi ? (
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/25">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              Live API
+            </span>
+          ) : (
+            <span
+              title={apiError ?? "Using built-in 24-item API dataset"}
+              class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-500/25"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+              Demo Mode (Offline)
+            </span>
+          )}
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <!-- KPI Summary -->
+      <section class="grid grid-cols-1 gap-4 sm:grid-cols-3 mb-8">
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+          <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Catalog Items</p>
+          <p class="mt-2 text-3xl font-bold text-white">{parts.length}</p>
+          <p class="mt-1 text-xs text-slate-500">Active parts loaded</p>
+        </div>
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+          <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Total Stock Units</p>
+          <p class="mt-2 text-3xl font-bold text-indigo-400">{totalUnits.toLocaleString()}</p>
+          <p class="mt-1 text-xs text-slate-500">Across all listed parts</p>
+        </div>
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+          <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Low / Out of Stock</p>
+          <p class="mt-2 text-3xl font-bold text-rose-400">{lowStockCount}</p>
+          <p class="mt-1 text-xs text-slate-500">
+            {analysis.belowMinimum.length} below min &bull; {analysis.outOfStock.length} out of stock
+          </p>
+        </div>
+      </section>
+
+      <!-- Inventory & Dependency Insights -->
+      <section class="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <!-- Kit / Package Cumulative Cost -->
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white">Kits &amp; Packages Cumulative Cost</h2>
+            <span class="text-xs text-slate-400">Total Inv. Value: <strong class="text-indigo-300 font-mono">${analysis.totalInventoryCost.toFixed(2)}</strong></span>
+          </div>
+          <div class="space-y-2 max-h-52 overflow-y-auto pr-1">
+            {analysis.kitCosts.map((kit) => (
+              <div class="flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/60 px-3.5 py-2.5 text-xs">
+                <div>
+                  <span class="font-medium text-indigo-300">{kit.kitName}</span>
+                  <span class="ml-2 text-slate-500">({kit.itemCount} items)</span>
+                </div>
+                <div class="text-right font-mono">
+                  <span class="text-slate-300">Cost: ${kit.cumulativeCost.toFixed(2)}</span>
+                  <span class="ml-2 text-slate-500">Price: ${kit.cumulativePrice.toFixed(2)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <!-- Dependency & Impact Analysis -->
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 space-y-4">
+          <h2 class="text-sm font-semibold text-white">Dependency &amp; Impact Analysis</h2>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+            <div class="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3">
+              <p class="font-medium text-slate-300 mb-1.5">Missing Dependencies</p>
+              {analysis.missingDependencies.length > 0 ? (
+                <ul class="space-y-1 text-rose-300">
+                  {analysis.missingDependencies.map((issue) => (
+                    <li>
+                      <span class="font-medium text-white">{issue.partName}:</span>{" "}
+                      {issue.missingDeps.map((d) => `${d.name} (${d.reason === "out_of_stock" ? "Out of Stock" : "Missing"})`).join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="text-emerald-400">All dependencies available.</p>
+              )}
+            </div>
+
+            <div class="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3">
+              <p class="font-medium text-slate-300 mb-1.5">Circular Dependencies</p>
+              {analysis.circularDependencies.length > 0 ? (
+                <ul class="space-y-1 text-amber-300">
+                  {analysis.circularDependencies.map((cycle) => (
+                    <li>{cycle.join(" → ")}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="text-emerald-400">No circular dependencies detected.</p>
+              )}
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs">
+            <p class="font-medium text-slate-300 mb-1.5">Affected Items (When Input is Missing / Out of Stock)</p>
+            {analysis.impactAnalysis.length > 0 ? (
+              <ul class="space-y-1 text-slate-300">
+                {analysis.impactAnalysis.map((imp) => (
+                  <li>
+                    <span class="font-medium text-rose-400">{imp.missingInput}</span> affects:{" "}
+                    <span class="text-slate-200">{imp.affectedParts.join(", ")}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="text-emerald-400">No items affected by missing inputs.</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <!-- Search, Filters, Sort & View Switch -->
+      <section class="mb-6 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <!-- Search by Name or ID -->
+          <div class="relative flex-1">
+            <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+            </svg>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search by Name or ID (#1, RES-10K-0603)..."
+              class="w-full rounded-xl border border-slate-800 bg-slate-950 py-2 pl-9 pr-4 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <!-- Filters & Sort -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select
+              id="category-filter"
+              aria-label="Filter by category"
+              class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="all">All Categories</option>
+              {categories.map((cat) => (
+                <option value={cat.toLowerCase()}>{cat}</option>
+              ))}
+            </select>
+
+            <select
+              id="disponibility-filter"
+              aria-label="Filter by disponibility"
+              class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="all">All Disponibility</option>
+              <option value="available">Available</option>
+              <option value="low">Low Stock</option>
+              <option value="out">Out of Stock</option>
+            </select>
+
+            <select
+              id="sort-by"
+              aria-label="Order by"
+              class="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="id-asc">Order: ID (Default)</option>
+              <option value="name-asc">Name (A → Z)</option>
+              <option value="name-desc">Name (Z → A)</option>
+              <option value="cost-asc">Cost (Low → High)</option>
+              <option value="cost-desc">Cost (High → Low)</option>
+              <option value="price-asc">Price (Low → High)</option>
+              <option value="price-desc">Price (High → Low)</option>
+              <option value="qty-asc">Quantity (Low → High)</option>
+              <option value="qty-desc">Quantity (High → Low)</option>
+            </select>
+
+            <!-- View Switch: Table vs Cards -->
+            <div class="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-1" role="group" aria-label="Display mode">
+              <button
+                id="btn-table-view"
+                type="button"
+                class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors"
+              >
+                Table
+              </button>
+              <button
+                id="btn-cards-view"
+                type="button"
+                class="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
+              >
+                Cards
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <div class="flex items-center gap-3">
+            <span>Showing <strong id="visible-count" class="text-slate-200">{Math.min(20, parts.length)}</strong> of {parts.length} items</span>
+            {parts.length > 20 && (
+              <button
+                id="btn-show-all"
+                type="button"
+                class="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-slate-800 hover:text-white transition-colors"
+              >
+                Show All ({parts.length})
+              </button>
+            )}
+          </div>
+          <span id="empty-state" class="hidden text-amber-400">No items match your current filters.</span>
+        </div>
+      </section>
+
+      <!-- Loading Spinner -->
+      <div id="loading-spinner" class="flex flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/50 py-16">
+        <div class="h-10 w-10 animate-spin rounded-full border-4 border-slate-700 border-t-indigo-500"></div>
+        <p class="mt-3 text-sm font-medium text-slate-300">Loading inventory items...</p>
+      </div>
+
+      <!-- Empty State -->
+      <div id="empty-state-box" class="hidden flex-col items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/50 py-16 text-center">
+        <p class="text-sm font-medium text-slate-300">No items match your current search or filters.</p>
+        <button
+          id="btn-clear-filters"
+          type="button"
+          class="mt-3 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 transition-colors"
+        >
+          Clear Filters
+        </button>
+      </div>
+
+      <!-- Table View -->
+      <section id="table-view" class="hidden overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/50 shadow-xl">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-slate-800 bg-slate-900/90 text-xs uppercase tracking-wider text-slate-400">
+              <tr>
+                <th class="px-4 py-3.5 font-medium">ID</th>
+                <th class="px-4 py-3.5 font-medium">Name &amp; Description</th>
+                <th class="px-4 py-3.5 font-medium">Category</th>
+                <th class="px-4 py-3.5 font-medium text-right">Cost</th>
+                <th class="px-4 py-3.5 font-medium text-right">Price</th>
+                <th class="px-4 py-3.5 font-medium text-right">Stock</th>
+                <th class="px-4 py-3.5 font-medium text-center">Disponibility</th>
+                <th class="px-4 py-3.5 font-medium">Dependencies</th>
+                <th class="px-4 py-3.5 font-medium">Kits / Packages</th>
+              </tr>
+            </thead>
+            <tbody id="parts-tbody" class="divide-y divide-slate-800/70">
+              {parts.map((part) => {
+                const stock = part.in_stock ?? 0;
+                const minStock = part.minimum_stock ?? 0;
+                const isOut = stock <= 0;
+                const isLow = !isOut && minStock > 0 && stock <= minStock;
+                const disponibility = isOut ? "out" : isLow ? "low" : "available";
+                const category = part.category_name || "Uncategorized";
+                const deps = part.dependencies ?? [];
+                const kits = part.kits ?? [];
+                const isIncomplete = !part.description || part.price === undefined || part.cost === undefined || !part.category_name;
+
+                return (
+                  <tr
+                    class="inventory-item part-row transition-colors hover:bg-slate-800/40"
+                    data-id={part.pk}
+                    data-ipn={(part.IPN ?? "").toLowerCase()}
+                    data-name={part.name.toLowerCase()}
+                    data-category={category.toLowerCase()}
+                    data-disponibility={disponibility}
+                    data-cost={part.cost ?? 0}
+                    data-price={part.price ?? 0}
+                    data-qty={stock}
+                  >
+                    <td class="whitespace-nowrap px-4 py-3.5 align-top">
+                      <div class="font-mono text-xs font-semibold text-indigo-300">#{part.pk}</div>
+                      {part.IPN && <div class="font-mono text-[11px] text-slate-500">{part.IPN}</div>}
+                    </td>
+                    <td class="max-w-xs px-4 py-3.5 align-top">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-medium text-white break-words line-clamp-1" title={part.name}>{part.name}</span>
+                        {isIncomplete && (
+                          <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                            Incomplete
+                          </span>
+                        )}
+                      </div>
+                      <div class="mt-0.5 text-xs text-slate-400 break-words line-clamp-2" title={part.description || "No description"}>
+                        {part.description || "—"}
+                      </div>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3.5 align-top">
+                      <span class="inline-flex items-center rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300">
+                        {category}
+                      </span>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3.5 text-right align-top font-mono text-xs text-slate-400">
+                      {part.cost !== undefined ? `$${part.cost.toFixed(2)}` : "—"}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3.5 text-right align-top font-mono text-xs text-slate-200">
+                      {part.price !== undefined ? `$${part.price.toFixed(2)}` : "—"}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3.5 text-right align-top font-mono font-medium text-slate-200">
+                      {stock.toLocaleString()} <span class="text-xs text-slate-500">{part.units || "pcs"}</span>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3.5 text-center align-top">
+                      {isOut ? (
+                        <span class="inline-flex items-center rounded-full bg-slate-700/50 px-2.5 py-0.5 text-xs font-medium text-slate-400 ring-1 ring-slate-600/40">
+                          Out of Stock
+                        </span>
+                      ) : isLow ? (
+                        <span class="inline-flex items-center rounded-full bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-400 ring-1 ring-rose-500/25">
+                          Low Stock
+                        </span>
+                      ) : (
+                        <span class="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/25">
+                          Available
+                        </span>
+                      )}
+                    </td>
+                    <td class="px-4 py-3.5 align-top">
+                      {deps.length > 0 ? (
+                        <div class="flex flex-wrap gap-1">
+                          {deps.map((dep) => (
+                            <span class="inline-flex items-center rounded-md bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-700">
+                              {dep}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span class="text-xs text-slate-500">None</span>
+                      )}
+                    </td>
+                    <td class="px-4 py-3.5 align-top">
+                      {kits.length > 0 ? (
+                        <div class="flex flex-wrap gap-1">
+                          {kits.map((kit) => (
+                            <span class="inline-flex items-center rounded-md bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/25">
+                              {kit}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span class="text-xs text-slate-500">Standalone</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Independent Cards View -->
+      <section id="cards-view" class="hidden grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {parts.map((part) => {
+          const stock = part.in_stock ?? 0;
+          const minStock = part.minimum_stock ?? 0;
+          const isOut = stock <= 0;
+          const isLow = !isOut && minStock > 0 && stock <= minStock;
+          const disponibility = isOut ? "out" : isLow ? "low" : "available";
+          const category = part.category_name || "Uncategorized";
+          const deps = part.dependencies ?? [];
+          const kits = part.kits ?? [];
+
+          return (
+            <article
+              class="inventory-item part-card flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-5 shadow-lg transition-colors hover:border-slate-700"
+              data-id={part.pk}
+              data-ipn={(part.IPN ?? "").toLowerCase()}
+              data-name={part.name.toLowerCase()}
+              data-category={category.toLowerCase()}
+              data-disponibility={disponibility}
+              data-cost={part.cost ?? 0}
+              data-price={part.price ?? 0}
+              data-qty={stock}
+            >
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="font-mono text-xs font-semibold text-indigo-300">#{part.pk}</span>
+                    {part.IPN && <span class="ml-1.5 font-mono text-xs text-slate-500">{part.IPN}</span>}
+                  </div>
+                  {isOut ? (
+                    <span class="inline-flex items-center rounded-full bg-slate-700/50 px-2.5 py-0.5 text-xs font-medium text-slate-400 ring-1 ring-slate-600/40">
+                      Out of Stock
+                    </span>
+                  ) : isLow ? (
+                    <span class="inline-flex items-center rounded-full bg-rose-500/10 px-2.5 py-0.5 text-xs font-medium text-rose-400 ring-1 ring-rose-500/25">
+                      Low Stock
+                    </span>
+                  ) : (
+                    <span class="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/25">
+                      Available
+                    </span>
+                  )}
+                </div>
+
+                <h3 class="mt-2 text-base font-semibold text-white break-words line-clamp-2" title={part.name}>{part.name}</h3>
+                <p class="mt-1 text-xs text-slate-400 break-words line-clamp-2" title={part.description || "No description"}>{part.description || "—"}</p>
+
+                <div class="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-950/70 p-3 text-xs">
+                  <div>
+                    <span class="block text-slate-500">Cost</span>
+                    <span class="font-mono font-medium text-slate-300">
+                      {part.cost !== undefined ? `$${part.cost.toFixed(2)}` : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span class="block text-slate-500">Price</span>
+                    <span class="font-mono font-medium text-white">
+                      {part.price !== undefined ? `$${part.price.toFixed(2)}` : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span class="block text-slate-500">Stock</span>
+                    <span class="font-mono font-medium text-indigo-300">
+                      {stock.toLocaleString()} {part.units || "pcs"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4 space-y-2 border-t border-slate-800/80 pt-3 text-xs">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-500">Category</span>
+                  <span class="rounded-md bg-slate-800 px-2 py-0.5 font-medium text-slate-300">{category}</span>
+                </div>
+                <div>
+                  <span class="block text-slate-500 mb-1">Dependencies</span>
+                  {deps.length > 0 ? (
+                    <div class="flex flex-wrap gap-1">
+                      {deps.map((dep) => (
+                        <span class="rounded-md bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-700">{dep}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span class="text-slate-500">None</span>
+                  )}
+                </div>
+                <div>
+                  <span class="block text-slate-500 mb-1">Kits / Packages</span>
+                  {kits.length > 0 ? (
+                    <div class="flex flex-wrap gap-1">
+                      {kits.map((kit) => (
+                        <span class="rounded-md bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300 ring-1 ring-indigo-500/25">{kit}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span class="text-slate-500">Standalone</span>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+    </main>
+
+    <footer class="mx-auto max-w-7xl px-4 py-8 text-center text-xs text-slate-500 sm:px-6 lg:px-8">
+      Consola Inventario &bull; InvenTree API Integration
+    </footer>
+
+    <script>
+      const searchInput = document.getElementById("search-input") as HTMLInputElement | null;
+      const categoryFilter = document.getElementById("category-filter") as HTMLSelectElement | null;
+      const disponibilityFilter = document.getElementById("disponibility-filter") as HTMLSelectElement | null;
+      const sortBySelect = document.getElementById("sort-by") as HTMLSelectElement | null;
+      const visibleCountEl = document.getElementById("visible-count");
+      const emptyStateEl = document.getElementById("empty-state");
+
+      const tableView = document.getElementById("table-view");
+      const cardsView = document.getElementById("cards-view");
+      const loadingSpinner = document.getElementById("loading-spinner");
+      const emptyStateBox = document.getElementById("empty-state-box");
+      const btnTable = document.getElementById("btn-table-view");
+      const btnCards = document.getElementById("btn-cards-view");
+      const btnShowAll = document.getElementById("btn-show-all") as HTMLButtonElement | null;
+      const btnClearFilters = document.getElementById("btn-clear-filters");
+
+      const tbody = document.getElementById("parts-tbody");
+      let showAll = false;
+      let currentView: "table" | "cards" = "table";
+      let isLoaded = false;
+
+      btnShowAll?.addEventListener("click", () => {
+        showAll = !showAll;
+        const total = tbody?.querySelectorAll(".part-row").length ?? 0;
+        btnShowAll.textContent = showAll ? "Show Top 20" : `Show All (${total})`;
+        applyFiltersAndSort();
+      });
+
+      function setViewMode(mode: "table" | "cards") {
+        currentView = mode;
+        if (mode === "table") {
+          btnTable?.classList.add("bg-indigo-600", "text-white");
+          btnTable?.classList.remove("text-slate-400");
+          btnCards?.classList.remove("bg-indigo-600", "text-white");
+          btnCards?.classList.add("text-slate-400");
+        } else {
+          btnCards?.classList.add("bg-indigo-600", "text-white");
+          btnCards?.classList.remove("text-slate-400");
+          btnTable?.classList.remove("bg-indigo-600", "text-white");
+          btnTable?.classList.add("text-slate-400");
+        }
+
+        if (!isLoaded) return;
+        const hasResults = Number(visibleCountEl?.textContent ?? "0") > 0;
+        tableView?.classList.toggle("hidden", !hasResults || mode !== "table");
+        cardsView?.classList.toggle("hidden", !hasResults || mode !== "cards");
+      }
+
+      btnTable?.addEventListener("click", () => setViewMode("table"));
+      btnCards?.addEventListener("click", () => setViewMode("cards"));
+
+      function applyFiltersAndSort() {
+        const query = (searchInput?.value ?? "").trim().toLowerCase();
+        const cat = categoryFilter?.value ?? "all";
+        const disp = disponibilityFilter?.value ?? "all";
+        const sort = sortBySelect?.value ?? "id-asc";
+        const maxVisible = query || cat !== "all" || disp !== "all" || showAll ? Infinity : 20;
+
+        const sortElements = (container: HTMLElement | null, selector: string) => {
+          if (!container) return 0;
+          const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
+          items.sort((a, b) => {
+            switch (sort) {
+              case "name-asc":
+                return (a.dataset.name ?? "").localeCompare(b.dataset.name ?? "");
+              case "name-desc":
+                return (b.dataset.name ?? "").localeCompare(a.dataset.name ?? "");
+              case "cost-asc":
+                return Number(a.dataset.cost ?? 0) - Number(b.dataset.cost ?? 0);
+              case "cost-desc":
+                return Number(b.dataset.cost ?? 0) - Number(a.dataset.cost ?? 0);
+              case "price-asc":
+                return Number(a.dataset.price ?? 0) - Number(b.dataset.price ?? 0);
+              case "price-desc":
+                return Number(b.dataset.price ?? 0) - Number(a.dataset.price ?? 0);
+              case "qty-asc":
+                return Number(a.dataset.qty ?? 0) - Number(b.dataset.qty ?? 0);
+              case "qty-desc":
+                return Number(b.dataset.qty ?? 0) - Number(a.dataset.qty ?? 0);
+              default:
+                return Number(a.dataset.id ?? 0) - Number(b.dataset.id ?? 0);
+            }
+          });
+
+          let visible = 0;
+          items.forEach((el) => {
+            const idStr = `#${el.dataset.id ?? ""}`;
+            const ipn = el.dataset.ipn ?? "";
+            const name = el.dataset.name ?? "";
+            const matchesSearch = !query || name.includes(query) || idStr.includes(query) || ipn.includes(query);
+            const matchesCat = cat === "all" || el.dataset.category === cat;
+            const matchesDisp = disp === "all" || el.dataset.disponibility === disp;
+            const show = matchesSearch && matchesCat && matchesDisp && visible < maxVisible;
+
+            el.style.display = show ? "" : "none";
+            if (show) visible++;
+            container.appendChild(el);
+          });
+          return visible;
+        };
+
+        const visibleRows = sortElements(tbody, ".part-row");
+        sortElements(cardsView, ".part-card");
+
+        if (visibleCountEl) visibleCountEl.textContent = String(visibleRows);
+        if (emptyStateEl) emptyStateEl.classList.toggle("hidden", visibleRows > 0);
+        if (emptyStateBox) {
+          emptyStateBox.classList.toggle("hidden", visibleRows > 0);
+          emptyStateBox.classList.toggle("flex", visibleRows === 0);
+        }
+        if (isLoaded) {
+          tableView?.classList.toggle("hidden", visibleRows === 0 || currentView !== "table");
+          cardsView?.classList.toggle("hidden", visibleRows === 0 || currentView !== "cards");
+        }
+      }
+
+      btnClearFilters?.addEventListener("click", () => {
+        if (searchInput) searchInput.value = "";
+        if (categoryFilter) categoryFilter.value = "all";
+        if (disponibilityFilter) disponibilityFilter.value = "all";
+        applyFiltersAndSort();
+      });
+
+      searchInput?.addEventListener("input", applyFiltersAndSort);
+      categoryFilter?.addEventListener("change", applyFiltersAndSort);
+      disponibilityFilter?.addEventListener("change", applyFiltersAndSort);
+      sortBySelect?.addEventListener("change", applyFiltersAndSort);
+
+      // Apply initial 20-item cap and simulate loading with spinner
+      applyFiltersAndSort();
+      setTimeout(() => {
+        isLoaded = true;
+        loadingSpinner?.classList.add("hidden");
+        setViewMode(currentView);
+      }, 650);
+    </script>
+  </body>
+</html>
